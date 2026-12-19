@@ -1,10 +1,10 @@
 # ani2xcursor
 
-Convert Windows animated cursor themes (.ani/.cur) to Linux Xcursor format.
+Convert Windows animated cursor themes (.ani/.cur) and macOS Mousecape themes (.cape) to Linux Xcursor format.
 
 ## Features
 
-- Full .ani/.cur format support
+- Full Windows `.ani`/`.cur` and macOS Mousecape `.cape` (XML plist, including HiDPI `@2x` strips) support
 - Multi-size export with auto-rescale for missing target sizes
 - Optional source output, enable further processing.
 - Manifest mode: generate cursor previews + manifest template, then customize roles and sizes (primary configuration)
@@ -86,11 +86,13 @@ Requirements: Linux, a C++20 compiler, `pkg-config`, `msgfmt` from gettext, and 
 ## Usage
 
 ```bash
-# Convert theme
+# Convert theme (directory or Mousecape .cape/.cursor file)
 ani2xcursor /path/to/cursor/folder
+ani2xcursor /path/to/theme.cape --name MyTheme
 
 # Options
   --out, -o <dir>           Output directory (default: ./out)
+  --name, -n <name>         Override output theme name
   --format, -f <mode>       Output format: xcursor (default) or source
   --size, -s <mode>         Size selection mode:
                                 all    - Export all sizes (default)

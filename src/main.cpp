@@ -1,4 +1,5 @@
 #include <libintl.h>
+#include <spdlog/fmt/fmt.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
@@ -10,6 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "cape_parser.h"
 #include "cli.h"
 #include "converter.h"
 #include "inf_parser.h"
@@ -18,7 +20,6 @@
 #include "preview_generator.h"
 #include "size_tools.h"
 #include "source_writer.h"
-#include <spdlog/fmt/fmt.h>
 #include "theme_installer.h"
 #include "version.h"
 #include "xcursor_writer.h"
@@ -143,6 +144,96 @@ int generate_manifest_for_missing_inf(const ani2xcursor::Args& args, const fs::p
     return 2;
 }
 
+int convert_cape_theme(const ani2xcursor::Args& args, const fs::path& cape_path) {
+    auto cape_theme = ani2xcursor::CapeParser::parse(cape_path);
+    std::string theme_name = args.theme_name.empty() ? cape_theme.theme_name : args.theme_name;
+
+    spdlog::info(spdlog::fmt_lib::runtime(_("Theme: {} ({} cursors)")), theme_name,
+                 cape_theme.cursors.size());
+
+    auto theme_dir = args.output_dir / theme_name;
+    auto src_dir = theme_dir / "src";
+    auto xcursor_dir = theme_dir / "xcursor";
+    auto cursors_dir = xcursor_dir / "cursors";
+
+    if (args.format == ani2xcursor::OutputFormat::Xcursor) {
+        fs::create_directories(cursors_dir);
+    } else {
+        fs::create_directories(src_dir);
+    }
+
+    int success_count = 0;
+    int error_count = 0;
+    std::vector<ani2xcursor::CursorListEntry> cursor_list_entries;
+    std::unordered_set<std::string> cursor_list_seen;
+
+    for (const auto& cape_cur : cape_theme.cursors) {
+        try {
+            auto [frames, delays] = ani2xcursor::process_cape_cursor(
+                cape_cur, args.size_filter, args.specific_sizes, args.resampling);
+            auto names = ani2xcursor::XcursorWriter::get_cursor_names(cape_cur.role);
+
+            if (args.format == ani2xcursor::OutputFormat::Xcursor) {
+                auto output_cursor_path = cursors_dir / names.primary;
+                ani2xcursor::XcursorWriter::write_cursor(frames, delays, output_cursor_path);
+                ani2xcursor::XcursorWriter::create_aliases(cursors_dir, names.primary,
+                                                           names.aliases);
+            } else {
+                ani2xcursor::SourceWriter::write_cursor(src_dir, names.primary, frames, delays);
+                cursor_list_seen.insert(names.primary);
+                for (const auto& alias : names.aliases) {
+                    if (alias == names.primary) continue;
+                    if (cursor_list_seen.insert(alias).second) {
+                        cursor_list_entries.push_back({alias, names.primary});
+                    }
+                }
+            }
+
+            spdlog::debug("Converted '{}' ({}) -> {}", cape_cur.role, cape_cur.cape_id,
+                          names.primary);
+            ++success_count;
+        } catch (const std::exception& e) {
+            spdlog::error(spdlog::fmt_lib::runtime(_("Failed to convert {}: {}")), cape_cur.cape_id,
+                          e.what());
+            if (!args.skip_broken) {
+                return 1;
+            }
+            ++error_count;
+        }
+    }
+
+    if (success_count == 0) {
+        spdlog::error(_("No cursors were converted successfully"));
+        return 1;
+    }
+
+    if (args.format == ani2xcursor::OutputFormat::Xcursor) {
+        ani2xcursor::XcursorWriter::write_index_theme(xcursor_dir, theme_name);
+    } else {
+        ani2xcursor::SourceWriter::write_cursor_list(src_dir, cursor_list_entries);
+    }
+
+    spdlog::info(
+        spdlog::fmt_lib::runtime(_("Conversion complete: {} cursors converted, {} errors")),
+        success_count, error_count);
+
+    if (args.install) {
+        if (args.format == ani2xcursor::OutputFormat::Xcursor) {
+            ani2xcursor::ThemeInstaller::install(xcursor_dir, theme_name);
+        } else {
+            spdlog::warn(_("--install ignored for source output format"));
+        }
+    } else {
+        if (args.format == ani2xcursor::OutputFormat::Xcursor) {
+            spdlog::info(spdlog::fmt_lib::runtime(_("Theme created at: {}")), xcursor_dir.string());
+        } else {
+            spdlog::info(spdlog::fmt_lib::runtime(_("Source files created at: {}")),
+                         src_dir.string());
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -161,14 +252,12 @@ int main(int argc, char* argv[]) {
         //   /usr/local/bin/ani2xcursor    → /usr/local/share/locale  (manual install)
         //   /nix/store/.../bin/…          → /nix/store/.../share/locale (Nix)
         try {
-            auto exe    = std::filesystem::read_symlink("/proc/self/exe");
+            auto exe = std::filesystem::read_symlink("/proc/self/exe");
             auto candidate = exe.parent_path().parent_path() / "share" / "locale";
-            if (std::filesystem::exists(candidate))
-                locale_dir = candidate.string();
+            if (std::filesystem::exists(candidate)) locale_dir = candidate.string();
         } catch (...) {}
 
-        if (locale_dir.empty())
-            locale_dir = "/usr/share/locale";  // last-resort fallback
+        if (locale_dir.empty()) locale_dir = "/usr/share/locale";  // last-resort fallback
 #endif
     }
 
@@ -208,6 +297,21 @@ int main(int argc, char* argv[]) {
             return 0;
         }
 
+        std::error_code file_ec;
+        if (fs::is_regular_file(args.input_dir, file_ec) && !file_ec) {
+            if (!ani2xcursor::is_cape_file(args.input_dir)) {
+                spdlog::error(spdlog::fmt_lib::runtime(
+                                  _("Input file is not a valid Mousecape .cape plist: {}")),
+                              args.input_dir.string());
+                return 1;
+            }
+            if (args.manifest) {
+                spdlog::error(_("--manifest is only supported for .ani/.cur directories"));
+                return 1;
+            }
+            return convert_cape_theme(args, args.input_dir);
+        }
+
         auto manifest_dir = args.input_dir / "ani2xcursor";
         auto manifest_path = manifest_dir / "manifest.toml";
         bool manifest_present = fs::exists(manifest_path);
@@ -232,9 +336,10 @@ int main(int argc, char* argv[]) {
             } catch (const std::exception& e) {
                 spdlog::error(spdlog::fmt_lib::runtime(_("Failed to parse {}: {}")), label,
                               e.what());
-                spdlog::warn(spdlog::fmt_lib::runtime(
-                                 _("Falling back to a theme .inf file because {} could not be parsed")),
-                             label);
+                spdlog::warn(
+                    spdlog::fmt_lib::runtime(
+                        _("Falling back to a theme .inf file because {} could not be parsed")),
+                    label);
                 manifest_failed_label = label;
             }
         }
@@ -251,13 +356,16 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
         } else {
-            // Fallback to a theme .inf file.
+            // Fallback to a theme .inf file (or Mousecape .cape file in directory).
             auto inf_path = ani2xcursor::find_inf_file(args.input_dir);
             if (!inf_path) {
+                if (auto cape_path = ani2xcursor::find_cape_file(args.input_dir)) {
+                    return convert_cape_theme(args, *cape_path);
+                }
                 if (manifest_failed_label) {
-                    spdlog::error(
-                        spdlog::fmt_lib::runtime(_("No theme .inf file found and {} failed to parse")),
-                        *manifest_failed_label);
+                    spdlog::error(spdlog::fmt_lib::runtime(
+                                      _("No theme .inf file found and {} failed to parse")),
+                                  *manifest_failed_label);
                     return 1;
                 }
                 return generate_manifest_for_missing_inf(args, manifest_path, manifest_dir);
@@ -266,6 +374,10 @@ int main(int argc, char* argv[]) {
             inf_data = ani2xcursor::InfParser::parse(*inf_path);
             theme_name = inf_data->theme_name;
             mappings = inf_data->mappings;
+        }
+
+        if (!args.theme_name.empty()) {
+            theme_name = args.theme_name;
         }
 
         spdlog::info(spdlog::fmt_lib::runtime(_("Theme: {} ({} cursors)")), theme_name,
@@ -347,13 +459,11 @@ int main(int argc, char* argv[]) {
                 std::pair<std::vector<ani2xcursor::CursorImage>, std::vector<uint32_t>>
                     frames_delays;
                 if (ani2xcursor::is_cur_file(cursor_path)) {
-                    frames_delays =
-                        ani2xcursor::process_cur_file(cursor_path, size_filter, specific_sizes,
-                                                     args.resampling);
+                    frames_delays = ani2xcursor::process_cur_file(cursor_path, size_filter,
+                                                                  specific_sizes, args.resampling);
                 } else if (ani2xcursor::is_ani_file(cursor_path)) {
-                    frames_delays =
-                        ani2xcursor::process_ani_file(cursor_path, size_filter, specific_sizes,
-                                                     args.resampling);
+                    frames_delays = ani2xcursor::process_ani_file(cursor_path, size_filter,
+                                                                  specific_sizes, args.resampling);
                 } else {
                     throw std::runtime_error(_("Unsupported cursor file type"));
                 }

@@ -1,8 +1,9 @@
 #compdef ani2xcursor
 
 _arguments -s \
-  '1:cursor theme folder:_files -/' \
+  '1:cursor theme folder or .cape file:_files' \
   '(-o --out)'{-o,--out}'[Output directory]:dir:_files -/' \
+  '(-n --name)'{-n,--name}'[Override output theme name]:name:' \
   '(-f --format)'{-f,--format}'[Output format]:mode:(xcursor source)' \
   '(-s --size)'{-s,--size}'[Size selection mode]:mode:(all max standard)' \
   '--resample[Resampling method (default: bilinear)]:mode:(bilinear nearest auto)' \

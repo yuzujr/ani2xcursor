@@ -11,6 +11,8 @@
 #include <string>
 
 #include "ani_parser.h"
+#include "cape_parser.h"
+#include "path_utils.h"
 #include "utils/fs.h"
 
 namespace ani2xcursor {
@@ -92,7 +94,8 @@ CursorImage rescale_cursor(const CursorImage& src, uint32_t target_size, Resampl
         for (uint32_t y = 0; y < new_h; ++y) {
             uint32_t src_y = static_cast<uint32_t>(static_cast<uint64_t>(y) * src.height / new_h);
             for (uint32_t x = 0; x < new_w; ++x) {
-                uint32_t src_x = static_cast<uint32_t>(static_cast<uint64_t>(x) * src.width / new_w);
+                uint32_t src_x =
+                    static_cast<uint32_t>(static_cast<uint64_t>(x) * src.width / new_w);
                 size_t src_idx = (static_cast<size_t>(src_y) * src.width + src_x) * 4;
                 size_t dst_idx = (static_cast<size_t>(y) * new_w + x) * 4;
                 std::copy_n(src.pixels.begin() + src_idx, 4, out.pixels.begin() + dst_idx);
@@ -193,30 +196,57 @@ void list_available_sizes(const std::filesystem::path& input_dir) {
     std::set<uint32_t> all_sizes;
 
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(input_dir, ec)) {
-        if (!entry.is_regular_file()) continue;
-        auto path = entry.path();
-        auto ext = path.extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
-            return std::tolower(c);
-        });
-        if (ext != ".ani" && ext != ".cur") {
-            continue;
+    if (std::filesystem::is_regular_file(input_dir, ec) && !ec) {
+        if (!is_cape_file(input_dir)) {
+            spdlog::warn(spdlog::fmt_lib::runtime(_("Unsupported input file: {}")),
+                         input_dir.string());
+            return;
+        }
+        auto theme = CapeParser::parse(input_dir);
+        for (const auto& cur : theme.cursors) {
+            if (cur.frames_by_step.empty()) continue;
+            auto sizes = collect_sizes_from_images(cur.frames_by_step[0]);
+            per_file_sizes[cur.cape_id + " (" + cur.role + ")"] = sizes;
+            all_sizes.insert(sizes.begin(), sizes.end());
+        }
+    } else {
+        for (const auto& entry : std::filesystem::directory_iterator(input_dir, ec)) {
+            if (!entry.is_regular_file()) continue;
+            auto path = entry.path();
+            auto ext = path.extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+                return std::tolower(c);
+            });
+            if (ext != ".ani" && ext != ".cur") {
+                continue;
+            }
+
+            try {
+                std::set<uint32_t> sizes =
+                    (ext == ".ani") ? collect_sizes_from_ani(path) : collect_sizes_from_cur(path);
+                per_file_sizes[path.filename().string()] = sizes;
+                all_sizes.insert(sizes.begin(), sizes.end());
+            } catch (const std::exception& e) {
+                spdlog::warn(spdlog::fmt_lib::runtime(_("Failed to read sizes from {}: {}")),
+                             path.filename().string(), e.what());
+            }
         }
 
-        try {
-            std::set<uint32_t> sizes =
-                (ext == ".ani") ? collect_sizes_from_ani(path) : collect_sizes_from_cur(path);
-            per_file_sizes[path.filename().string()] = sizes;
-            all_sizes.insert(sizes.begin(), sizes.end());
-        } catch (const std::exception& e) {
-            spdlog::warn(spdlog::fmt_lib::runtime(_("Failed to read sizes from {}: {}")),
-                         path.filename().string(), e.what());
+        if (per_file_sizes.empty()) {
+            if (auto cape_path = find_cape_file(input_dir)) {
+                auto theme = CapeParser::parse(*cape_path);
+                for (const auto& cur : theme.cursors) {
+                    if (cur.frames_by_step.empty()) continue;
+                    auto sizes = collect_sizes_from_images(cur.frames_by_step[0]);
+                    per_file_sizes[cur.cape_id + " (" + cur.role + ")"] = sizes;
+                    all_sizes.insert(sizes.begin(), sizes.end());
+                }
+            }
         }
     }
 
     if (per_file_sizes.empty()) {
-        spdlog::warn(spdlog::fmt_lib::runtime(_("No .ani or .cur files found in {}")),
+        spdlog::warn(spdlog::fmt_lib::runtime(_("No .ani, .cur, or .cape files found in {}")),
                      input_dir.string());
         return;
     }

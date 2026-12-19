@@ -754,3 +754,47 @@ msgstr "  --resample <mode>         缩放算法：bilinear（默认）、neares
 #: src/cli.cpp
 msgid "Invalid resampling mode: "
 msgstr "无效的缩放算法："
+
+msgid "  --name, -n <name>         Override output theme name\n"
+msgstr "  --name, -n <名称>         覆盖输出主题名称\n"
+
+msgid " <input> [options]\n\n"
+msgstr " <输入路径> [选项]\n\n"
+
+msgid ""
+"Convert Windows (.ani/.cur) or macOS Mousecape (.cape) cursors to Linux "
+"Xcursor theme.\n"
+"\n"
+msgstr ""
+"将 Windows (.ani/.cur) 或 macOS Mousecape (.cape) 光标转换为 Linux Xcursor 主题。\n"
+"\n"
+
+msgid ""
+"  <input>                   Theme directory (.inf/.ani/.cur/.cape) or a "
+".cape/.cursor file\n"
+"\n"
+msgstr ""
+"  <输入路径>                包含主题 (.inf/.ani/.cur/.cape) 的目录或 .cape/.cursor 文件\n"
+"\n"
+
+msgid "Theme name cannot be empty"
+msgstr "主题名称不能为空"
+
+#, c++-format
+msgid "CAPE parsed: theme='{}', {} cursors"
+msgstr "CAPE 已解析：主题='{}'，{} 个光标"
+
+#, c++-format
+msgid "Processing: {} ({})"
+msgstr "处理中：{} ({})"
+
+#, c++-format
+msgid "Input file is not a valid Mousecape .cape plist: {}"
+msgstr "输入文件不是有效的 Mousecape .cape 属性列表：{}"
+
+msgid "--manifest is only supported for .ani/.cur directories"
+msgstr "--manifest 仅支持 .ani/.cur 目录"
+
+#, c++-format
+msgid "No .ani, .cur, or .cape files found in {}"
+msgstr "在 {} 中未找到 .ani、.cur 或 .cape 文件"

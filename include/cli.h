@@ -4,8 +4,8 @@
 #include <filesystem>
 #include <vector>
 
-#include "size_filter.h"
 #include "resampling.h"
+#include "size_filter.h"
 
 #define _(String) gettext(String)
 
@@ -19,6 +19,7 @@ enum class OutputFormat {
 struct Args {
     std::filesystem::path input_dir;
     std::filesystem::path output_dir;
+    std::string theme_name;
     bool install = false;
     bool verbose = false;
     bool skip_broken = false;

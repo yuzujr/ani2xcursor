@@ -11,12 +11,15 @@ namespace ani2xcursor {
 
 void print_usage(const char* program) {
     std::cout
-        << _("Usage: ") << program << _(" <input_dir> [options]\n\n")
-        << _("Convert Windows Animated Cursors (.ani) to Linux Xcursor theme.\n\n")
+        << _("Usage: ") << program << _(" <input> [options]\n\n")
+        << _("Convert Windows (.ani/.cur) or macOS Mousecape (.cape) cursors to Linux Xcursor "
+             "theme.\n\n")
         << _("Arguments:\n")
-        << _("  <input_dir>               Directory containing a theme .inf file and .ani "
-             "files\n\n")
+        << _("  <input>                   Theme directory (.inf/.ani/.cur/.cape) or a "
+             ".cape/.cursor "
+             "file\n\n")
         << _("Options:\n") << _("  --out, -o <dir>           Output directory (default: ./out)\n")
+        << _("  --name, -n <name>         Override output theme name\n")
         << _("  --format, -f <mode>       Output format: xcursor (default) or source\n")
         << _("  --size, -s <mode>         Size selection mode:\n")
         << _("                                all    - Export all sizes (default)\n")
@@ -80,6 +83,11 @@ Args parse_args(int argc, char* argv[]) {
             }
         } else if ((arg == "--out" || arg == "-o") && i + 1 < argc) {
             args.output_dir = argv[++i];
+        } else if ((arg == "--name" || arg == "-n") && i + 1 < argc) {
+            args.theme_name = argv[++i];
+            if (args.theme_name.empty()) {
+                throw std::runtime_error(_("Theme name cannot be empty"));
+            }
         } else if ((arg == "--size" || arg == "-s") && i + 1 < argc) {
             std::string sizes_arg = argv[++i];
             args.specific_sizes.clear();

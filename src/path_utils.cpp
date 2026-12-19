@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "cape_parser.h"
 #include "utils/fs.h"
 
 namespace ani2xcursor {
@@ -125,20 +126,21 @@ std::optional<std::filesystem::path> find_inf_file(const std::filesystem::path& 
             continue;
         }
 
-        candidates.push_back({path, score_inf_candidate(path), to_lower_ascii(path.filename().string())});
+        candidates.push_back(
+            {path, score_inf_candidate(path), to_lower_ascii(path.filename().string())});
     }
 
     if (candidates.empty()) {
         return std::nullopt;
     }
 
-    std::sort(candidates.begin(), candidates.end(), [](const InfCandidate& lhs,
-                                                       const InfCandidate& rhs) {
-        if (lhs.score != rhs.score) {
-            return lhs.score > rhs.score;
-        }
-        return lhs.sort_key < rhs.sort_key;
-    });
+    std::sort(candidates.begin(), candidates.end(),
+              [](const InfCandidate& lhs, const InfCandidate& rhs) {
+                  if (lhs.score != rhs.score) {
+                      return lhs.score > rhs.score;
+                  }
+                  return lhs.sort_key < rhs.sort_key;
+              });
 
     return candidates.front().path;
 }
@@ -157,6 +159,61 @@ bool is_cur_file(const std::filesystem::path& path) {
         return std::tolower(c);
     });
     return ext == ".cur";
+}
+
+bool is_cape_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec) || ec) {
+        return false;
+    }
+    if (!has_extension_icase(path, ".cape") && !has_extension_icase(path, ".cursor") &&
+        !has_extension_icase(path, ".plist")) {
+        return false;
+    }
+    try {
+        return CapeParser::looks_like_cape(utils::read_file_string(path));
+    } catch (...) {
+        return false;
+    }
+}
+
+std::optional<std::filesystem::path> find_cape_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec) && !ec) {
+        if (is_cape_file(path)) {
+            return path;
+        }
+        return std::nullopt;
+    }
+    if (!std::filesystem::is_directory(path, ec) || ec) {
+        return std::nullopt;
+    }
+
+    struct CapeCandidate {
+        std::filesystem::path path;
+        int priority;
+        std::string sort_key;
+    };
+    std::vector<CapeCandidate> candidates;
+    for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
+        if (ec) break;
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec) continue;
+        const auto& p = entry.path();
+        if (!is_cape_file(p)) continue;
+        int prio =
+            has_extension_icase(p, ".cape") ? 2 : (has_extension_icase(p, ".cursor") ? 1 : 0);
+        candidates.push_back({p, prio, to_lower_ascii(p.filename().string())});
+    }
+    if (candidates.empty()) {
+        return std::nullopt;
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const CapeCandidate& a, const CapeCandidate& b) {
+                  if (a.priority != b.priority) return a.priority > b.priority;
+                  return a.sort_key < b.sort_key;
+              });
+    return candidates.front().path;
 }
 
 std::string normalize_relative_path(std::string path) {

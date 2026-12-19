@@ -10,6 +10,10 @@ complete -c ani2xcursor -l out -s o -r \
     -a "(__fish_complete_directories)" \
     -d "Output directory (default: ./out)"
 
+# --name, -n <name>
+complete -c ani2xcursor -l name -s n -r -f \
+    -d "Override output theme name"
+
 # --format, -f <mode>
 complete -c ani2xcursor -l format -s f -r -f \
     -a "xcursor source" \

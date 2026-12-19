@@ -10,6 +10,9 @@ _ani2xcursor() {
       COMPREPLY=( $(compgen -d -- "$cur") )
       return 0
       ;;
+    --name|-n)
+      return 0
+      ;;
     --size|-s)
       COMPREPLY=( $(compgen -W "all max standard" -- "$cur") )
       return 0
@@ -27,6 +30,7 @@ _ani2xcursor() {
   if [[ "$cur" == -* ]]; then
     COMPREPLY=( $(compgen -W "
       --out -o
+      --name -n
       --format -f
       --size -s
       --resample
@@ -41,7 +45,7 @@ _ani2xcursor() {
     return 0
   fi
 
-  COMPREPLY=( $(compgen -d -- "$cur") )
+  COMPREPLY=( $(compgen -f -- "$cur") )
 }
 
 complete -F _ani2xcursor ani2xcursor

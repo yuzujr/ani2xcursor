@@ -88,10 +88,10 @@ void XcursorWriter::init_cursor_mappings() {
                                  "split_h", "left_side", "right_side", "sb_h_double_arrow"}};
 
     // Diagonal resize (NW-SE)
-    cursor_mappings_["dgn1"] = {"bd_double_arrow",
-                                {"nwse-resize", "size_fdiag", "nw-resize",
-                                 "se-resize", "c7088f0f3e6c8088236ef8e1e3e70000", "top_left_corner",
-                                 "bottom_right_corner", "bd_double_arrow"}};
+    cursor_mappings_["dgn1"] = {
+        "bd_double_arrow",
+        {"nwse-resize", "size_fdiag", "nw-resize", "se-resize", "c7088f0f3e6c8088236ef8e1e3e70000",
+         "top_left_corner", "bottom_right_corner", "bd_double_arrow"}};
 
     // Diagonal resize (NE-SW)
     cursor_mappings_["dgn2"] = {
@@ -118,6 +118,30 @@ void XcursorWriter::init_cursor_mappings() {
     // Optional newer roles (Windows 10/11 packs sometimes include these)
     cursor_mappings_["person"] = {"person", {}};
     cursor_mappings_["pin"] = {"pin", {}};
+
+    // Fine-grained macOS Mousecape (.cape) roles
+    cursor_mappings_["context_menu"] = {"context-menu", {"context-menu"}};
+    cursor_mappings_["alias"] = {"alias",
+                                 {"link", "dnd-link", "3085a0e285430894940527032f8b26df",
+                                  "640fb0e74195791501fd1ed57b41487f", "alias"}};
+    cursor_mappings_["copy"] = {"copy",
+                                {"dnd-copy", "1081e37283d90000800003c07f3ef6bf",
+                                 "6407b0e94181790501fd1e167b474872", "copy"}};
+    cursor_mappings_["vertical_text"] = {"vertical-text", {"vertical-text"}};
+    cursor_mappings_["cell"] = {"cell", {"plus", "cell"}};
+    cursor_mappings_["open_hand"] = {"openhand", {"grab", "openhand"}};
+    cursor_mappings_["closed_hand"] = {"closedhand", {"grabbing", "closedhand"}};
+    cursor_mappings_["zoom_in"] = {"zoom-in", {"zoom-in"}};
+    cursor_mappings_["zoom_out"] = {"zoom-out", {"zoom-out"}};
+
+    cursor_mappings_["west_resize"] = {"w-resize", {"left_side", "w-resize"}};
+    cursor_mappings_["east_resize"] = {"e-resize", {"right_side", "e-resize"}};
+    cursor_mappings_["north_resize"] = {"n-resize", {"top_side", "n-resize"}};
+    cursor_mappings_["south_resize"] = {"s-resize", {"bottom_side", "s-resize"}};
+    cursor_mappings_["nw_resize"] = {"nw-resize", {"top_left_corner", "nw-resize"}};
+    cursor_mappings_["se_resize"] = {"se-resize", {"bottom_right_corner", "se-resize"}};
+    cursor_mappings_["ne_resize"] = {"ne-resize", {"top_right_corner", "ne-resize"}};
+    cursor_mappings_["sw_resize"] = {"sw-resize", {"bottom_left_corner", "sw-resize"}};
 
     mappings_initialized_ = true;
 }
@@ -256,8 +280,9 @@ void XcursorWriter::create_aliases(const fs::path& cursors_dir, const std::strin
     for (const auto& alias : aliases) {
         auto alias_path = cursors_dir / alias;
 
-        // Skip if alias already exists
-        if (fs::exists(alias_path)) {
+        // Skip if alias already exists (regular file or symlink)
+        std::error_code sym_ec;
+        if (fs::exists(alias_path, sym_ec) || fs::is_symlink(alias_path, sym_ec)) {
             spdlog::debug("Alias '{}' already exists, skipping", alias);
             continue;
         }
