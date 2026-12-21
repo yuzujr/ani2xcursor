@@ -10,6 +10,14 @@
 
 namespace ani2xcursor {
 
+namespace {
+
+uint8_t premultiply_channel(uint8_t channel, uint8_t alpha) {
+    return static_cast<uint8_t>((static_cast<uint32_t>(channel) * alpha + 127) / 255);
+}
+
+}  // namespace
+
 std::map<std::string, XcursorWriter::CursorNames> XcursorWriter::cursor_mappings_;
 bool XcursorWriter::mappings_initialized_ = false;
 
@@ -201,16 +209,18 @@ void XcursorWriter::write_cursor(const std::vector<CursorImage>& images,
             xcur_img->yhot = img.hotspot_y;
             xcur_img->delay = (i < delays_ms.size()) ? delays_ms[i] : 100;
 
-            // Convert RGBA to Xcursor format (ARGB, but actually BGRA in memory on
-            // LE) Xcursor expects premultiplied ARGB in native byte order On
-            // little-endian: bytes are B, G, R, A
+            // Convert straight RGBA to Xcursor's premultiplied ARGB. Xcursor
+            // compositors treat the stored color channels as already multiplied
+            // by alpha, so omitting this leaks color from nearly transparent
+            // anti-aliased edge pixels as a bright colored fringe.
+            // On little-endian the bytes are B, G, R, A.
             size_t pixel_count = static_cast<size_t>(img.width) * img.height;
 
             for (size_t p = 0; p < pixel_count; ++p) {
-                uint8_t r = img.pixels[p * 4 + 0];
-                uint8_t g = img.pixels[p * 4 + 1];
-                uint8_t b = img.pixels[p * 4 + 2];
                 uint8_t a = img.pixels[p * 4 + 3];
+                uint8_t r = premultiply_channel(img.pixels[p * 4 + 0], a);
+                uint8_t g = premultiply_channel(img.pixels[p * 4 + 1], a);
+                uint8_t b = premultiply_channel(img.pixels[p * 4 + 2], a);
 
                 // Xcursor uses ARGB format (32-bit value: AARRGGBB)
                 xcur_img->pixels[p] =

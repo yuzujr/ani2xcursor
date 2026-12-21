@@ -1,9 +1,13 @@
 #include "cli.h"
 #include "ico_cur_decoder.h"
 #include "size_tools.h"
+#include "xcursor_writer.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
@@ -21,6 +25,13 @@ void append_u16(std::vector<uint8_t>& bytes, uint16_t value) {
 void append_u32(std::vector<uint8_t>& bytes, uint32_t value) {
     append_u16(bytes, value & 0xffff);
     append_u16(bytes, value >> 16);
+}
+
+uint32_t read_u32_le(const std::vector<uint8_t>& bytes, size_t offset) {
+    require(offset + 4 <= bytes.size(), "Truncated Xcursor file");
+    return static_cast<uint32_t>(bytes[offset]) | (static_cast<uint32_t>(bytes[offset + 1]) << 8) |
+           (static_cast<uint32_t>(bytes[offset + 2]) << 16) |
+           (static_cast<uint32_t>(bytes[offset + 3]) << 24);
 }
 
 // A 1x1 CUR: one padded pixel row and one padded transparency mask row.
@@ -171,6 +182,54 @@ void test_cursor_regressions() {
         auto reduced = rescale_cursor(large, 30, mode);
         require(reduced.hotspot_x == 1 && reduced.hotspot_y == 1,
                 "Hotspot was rounded through an intermediate size");
+    }
+
+    std::cout << "Test: Xcursor output uses premultiplied alpha...\n";
+    namespace fs = std::filesystem;
+    const auto temp_dir = fs::temp_directory_path() / "ani2xcursor_test_xcursor_premultiply";
+    std::error_code ec;
+    fs::remove_all(temp_dir, ec);
+    fs::create_directories(temp_dir, ec);
+    require(!ec, "Failed to create temporary directory");
+    try {
+        ani2xcursor::CursorImage image{};
+        image.width = 3;
+        image.height = 1;
+        image.hotspot_x = 2;
+        image.hotspot_y = 0;
+        image.pixels = {
+            255, 0,  127, 2,    // low-alpha straight pixel
+            30,  20, 10,  255,  // opaque pixel must be unchanged
+            90,  80, 70,  0,    // fully transparent pixel must clear RGB
+        };
+        const auto output = temp_dir / "premultiplied";
+        ani2xcursor::XcursorWriter::write_cursor(image, output);
+
+        std::ifstream input(output, std::ios::binary);
+        require(input.good(), "Failed to open the generated Xcursor file");
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)),
+                                   std::istreambuf_iterator<char>());
+        require(bytes.size() >= 76, "Generated Xcursor file is truncated");
+        require(bytes[0] == 'X' && bytes[1] == 'c' && bytes[2] == 'u' && bytes[3] == 'r',
+                "Generated file is not an Xcursor file");
+        const uint32_t image_count = read_u32_le(bytes, 12);
+        require(image_count == 1, "Unexpected Xcursor image count");
+        require(read_u32_le(bytes, 16) == 0xfffd0002u, "Unexpected Xcursor chunk type");
+        const uint32_t chunk_pos = read_u32_le(bytes, 24);
+        require(chunk_pos + 36 + 12 <= bytes.size(), "Generated Xcursor image is truncated");
+        require(read_u32_le(bytes, chunk_pos + 16) == 3 && read_u32_le(bytes, chunk_pos + 20) == 1,
+                "Unexpected Xcursor image dimensions");
+        require(read_u32_le(bytes, chunk_pos + 24) == 2 && read_u32_le(bytes, chunk_pos + 28) == 0,
+                "Unexpected Xcursor hotspot");
+        require(read_u32_le(bytes, chunk_pos + 36) == 0x02020001u,
+                "Xcursor pixel was not alpha-premultiplied");
+        require(read_u32_le(bytes, chunk_pos + 40) == 0xff1e140au, "Opaque Xcursor pixel changed");
+        require(read_u32_le(bytes, chunk_pos + 44) == 0u, "Transparent Xcursor pixel retained RGB");
+
+        fs::remove_all(temp_dir, ec);
+    } catch (...) {
+        fs::remove_all(temp_dir, ec);
+        throw;
     }
     std::cout << "  PASSED!\n";
 }
