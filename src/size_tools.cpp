@@ -125,17 +125,35 @@ CursorImage rescale_cursor(const CursorImage& src, uint32_t target_size, Resampl
             x0 = std::clamp(x0, 0, static_cast<int>(src.width) - 1);
             x1 = std::clamp(x1, 0, static_cast<int>(src.width) - 1);
 
-            for (int c = 0; c < 4; ++c) {
-                double v00 = sample(x0, y0, c);
-                double v10 = sample(x1, y0, c);
-                double v01 = sample(x0, y1, c);
-                double v11 = sample(x1, y1, c);
-                double v0 = v00 + (v10 - v00) * fx;
-                double v1 = v01 + (v11 - v01) * fx;
-                double v = v0 + (v1 - v0) * fy;
-                out.pixels[(static_cast<size_t>(y) * new_w + x) * 4 + c] =
-                    static_cast<uint8_t>(std::clamp(std::round(v), 0.0, 255.0));
+            size_t dst_idx = (static_cast<size_t>(y) * new_w + x) * 4;
+            double a00 = sample(x0, y0, 3);
+            double a10 = sample(x1, y0, 3);
+            double a01 = sample(x0, y1, 3);
+            double a11 = sample(x1, y1, 3);
+            double a0 = a00 + (a10 - a00) * fx;
+            double a1 = a01 + (a11 - a01) * fx;
+            double a = a0 + (a1 - a0) * fy;
+            uint8_t out_a = static_cast<uint8_t>(std::clamp(std::round(a), 0.0, 255.0));
+            if (out_a == 0) {
+                std::fill_n(out.pixels.begin() + dst_idx, 4, uint8_t{0});
+                continue;
             }
+
+            // Interpolate RGB weighted by alpha (premultiplied space) and
+            // convert back to straight RGBA so transparent pixels do not bleed
+            // color and semi-transparent edges are not double-premultiplied.
+            for (int c = 0; c < 3; ++c) {
+                double pm00 = sample(x0, y0, c) * a00;
+                double pm10 = sample(x1, y0, c) * a10;
+                double pm01 = sample(x0, y1, c) * a01;
+                double pm11 = sample(x1, y1, c) * a11;
+                double pm0 = pm00 + (pm10 - pm00) * fx;
+                double pm1 = pm01 + (pm11 - pm01) * fx;
+                double pm = pm0 + (pm1 - pm0) * fy;
+                out.pixels[dst_idx + c] =
+                    static_cast<uint8_t>(std::clamp(std::round(pm / a), 0.0, 255.0));
+            }
+            out.pixels[dst_idx + 3] = out_a;
         }
     }
 

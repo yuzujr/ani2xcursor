@@ -184,6 +184,34 @@ void test_cursor_regressions() {
                 "Hotspot was rounded through an intermediate size");
     }
 
+    // Bilinear resampling must weight RGB by alpha so opaque white edges next
+    // to transparent pixels stay straight white (avoiding double premultiply
+    // when XcursorWriter writes premultiplied ARGB) and transparent pixels
+    // carrying non-zero RGB do not bleed color fringes.
+    ani2xcursor::CursorImage white_edge{};
+    white_edge.width = white_edge.height = 2;
+    white_edge.pixels = {
+        255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0,
+    };
+    auto white_half = rescale_cursor(white_edge, 1, Resampling::Bilinear);
+    require(white_half.pixels == std::vector<uint8_t>({255, 255, 255, 128}),
+            "Bilinear resampling darkened straight RGB against transparent pixels");
+
+    ani2xcursor::CursorImage dirty_transparent{};
+    dirty_transparent.width = dirty_transparent.height = 2;
+    dirty_transparent.pixels = {
+        0, 0, 0, 255, 255, 0, 255, 0, 0, 0, 0, 255, 255, 0, 255, 0,
+    };
+    auto black_half = rescale_cursor(dirty_transparent, 1, Resampling::Bilinear);
+    require(black_half.pixels == std::vector<uint8_t>({0, 0, 0, 128}),
+            "Transparent pixel RGB bled during bilinear reduction");
+    auto black_enlarged = rescale_cursor(dirty_transparent, 4, Resampling::Bilinear);
+    for (size_t p = 0; p < black_enlarged.pixels.size(); p += 4) {
+        require(black_enlarged.pixels[p] == 0 && black_enlarged.pixels[p + 1] == 0 &&
+                    black_enlarged.pixels[p + 2] == 0,
+                "Transparent pixel RGB bled during bilinear enlargement");
+    }
+
     std::cout << "Test: Xcursor output uses premultiplied alpha...\n";
     namespace fs = std::filesystem;
     const auto temp_dir = fs::temp_directory_path() / "ani2xcursor_test_xcursor_premultiply";
