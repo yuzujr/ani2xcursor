@@ -2,17 +2,18 @@ name: Release
 
 on:
   push:
-    branches: [ main, master, dev, develop ]
     tags:
       - 'v*'
-  pull_request:
-    branches: [ main, master, dev, develop ]
   workflow_dispatch:
     inputs:
       tag:
         description: 'Tag to release (e.g., v1.0.0)'
         required: false
         type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
